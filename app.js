@@ -1,0 +1,112 @@
+(() => {
+  'use strict';
+  const WS_BASE = 'wss://ws.twelvedata.com/v1/quotes/price?apikey=';
+  const REST_BASE = 'https://api.twelvedata.com/time_series';
+  const WATCH = [
+    {symbol:'XAU/USD', name:'Gold Spot / U.S. Dollar', icon:'✳', cls:'goldflag', precision:2},
+    {symbol:'EUR/USD', name:'Euro / U.S. Dollar', icon:'€', precision:5},
+    {symbol:'GBP/USD', name:'British Pound / U.S. Dollar', icon:'£', precision:5},
+    {symbol:'USD/JPY', name:'U.S. Dollar / Japanese Yen', icon:'¥', precision:3},
+    {symbol:'USD/CHF', name:'U.S. Dollar / Swiss Franc', icon:'₣', precision:5},
+    {symbol:'AUD/USD', name:'Australian Dollar / U.S. Dollar', icon:'A', precision:5},
+  ];
+  const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
+  const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'5min', chartType:'candles', quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, loadId:0, toastTimer:null};
+  const $ = id => document.getElementById(id);
+  const itemFor = symbol => WATCH.find(item=>item.symbol===symbol);
+  const fmt = (n, places=2) => Number.isFinite(n) ? n.toLocaleString('en-US',{minimumFractionDigits:places,maximumFractionDigits:places}) : '—';
+  const price = (symbol,n) => fmt(n,itemFor(symbol)?.precision??5);
+
+  function setConnection(status,label){const pill=$('connectionText').parentElement;pill.className='session-pill '+status;$('connectionText').textContent=label}
+  function toast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(state.toastTimer);state.toastTimer=setTimeout(()=>el.classList.remove('show'),3400)}
+  function showModal(){$('settingsModal').hidden=false;$('settingsError').textContent='';$('apiKey').value=state.key;setTimeout(()=>$('apiKey').focus(),40)}
+  function closeModal(){$('settingsModal').hidden=true}
+  function modalError(message){$('settingsError').textContent=message}
+  function delta(value,reference){return Number.isFinite(reference)&&reference!==0?(value-reference)/reference*100:null}
+  function changeClass(value){return value>0?'up':value<0?'down':'neutral'}
+  function renderChange(node,value){node.className='change '+(value===null?'neutral':changeClass(value));node.textContent=value===null?'Menunggu data feed':`${value>0?'▲ ':value<0?'▼ ':'• '}${Math.abs(value).toFixed(2)}%`}
+
+  function initChart(){
+    const lib=window.LightweightCharts;if(!lib){$('chartEmptyText').textContent='Library chart tidak termuat. Periksa koneksi internet lalu muat ulang halaman.';return}
+    const host=$('priceChart');state.chart=lib.createChart(host,{width:host.clientWidth,height:host.clientHeight,layout:{background:{color:'#10131a'},textColor:'#7d8492',fontFamily:'DM Mono, monospace',fontSize:10},grid:{vertLines:{color:'#20242c'},horzLines:{color:'#20242c'}},rightPriceScale:{borderColor:'#282d37',scaleMargins:{top:.12,bottom:.12}},timeScale:{borderColor:'#282d37',timeVisible:true,secondsVisible:false,rightOffset:5},crosshair:{mode:lib.CrosshairMode.Normal,vertLine:{color:'#555d6c',width:1,style:2},horzLine:{color:'#555d6c',width:1,style:2}},handleScroll:{mouseWheel:true,pressedMouseMove:true},handleScale:{mouseWheel:true,pinch:true}});
+    const candleOpts={upColor:'#26a69a',downColor:'#ef5350',borderUpColor:'#26a69a',borderDownColor:'#ef5350',wickUpColor:'#26a69a',wickDownColor:'#ef5350',lastValueVisible:true,priceLineVisible:true};
+    state.candles=state.chart.addCandlestickSeries(candleOpts);
+    state.closeLine=state.chart.addLineSeries({color:'#d4b06b',lineWidth:2,priceLineVisible:true,lastValueVisible:true,visible:false});
+    state.rangeHigh=state.chart.addLineSeries({color:'rgba(239,83,80,.72)',lineWidth:1,lineStyle:2,lineType:lib.LineType.WithSteps,priceLineVisible:false,lastValueVisible:false});
+    state.rangeLow=state.chart.addLineSeries({color:'rgba(38,166,154,.78)',lineWidth:1,lineStyle:2,lineType:lib.LineType.WithSteps,priceLineVisible:false,lastValueVisible:false});
+    state.stopLine=state.chart.addLineSeries({color:'#ef5350',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+    state.targetLine=state.chart.addLineSeries({color:'#45c6d5',lineWidth:2,priceLineVisible:false,lastValueVisible:true});
+    state.chart.subscribeCrosshairMove(param=>{if(!param.time)return;const bar=param.seriesData.get(state.candles);if(bar)showOhlc(bar)});
+    new ResizeObserver(()=>{if(state.chart)state.chart.applyOptions({width:host.clientWidth,height:host.clientHeight})}).observe(host);
+  }
+  function showOhlc(bar){$('chartChange').textContent=`O ${fmt(bar.open,2)}  H ${fmt(bar.high,2)}  L ${fmt(bar.low,2)}  C ${fmt(bar.close,2)}`}
+  function intervalLabel(){return ({'1min':'1m','5min':'5m','15min':'15m','1h':'1h','4h':'4h','1day':'1D'})[state.interval]}
+  function toBars(values){return values.map(x=>({time:Math.floor(Date.parse(x.datetime+'Z')/1000),open:+x.open,high:+x.high,low:+x.low,close:+x.close,volume:+x.volume||0})).filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)).sort((a,b)=>a.time-b.time)}
+  async function fetchBars(symbol,interval,outputsize=300){
+    const url=new URL(REST_BASE);url.search=new URLSearchParams({symbol,interval,outputsize:String(outputsize),timezone:'UTC',apikey:state.key});
+    const response=await fetch(url);const data=await response.json();if(!response.ok||data.status==='error'||!data.values)throw new Error(data.message||'Twelve Data tidak mengembalikan candle.');return toBars(data.values);
+  }
+  function setChartEmpty(show,text){$('chartEmpty').hidden=!show;if(text)$('chartEmptyText').textContent=text}
+  async function loadChart(){
+    const id=++state.loadId;const sym=state.active;state.bars=[];state.htf=[];state.liveBarTime=null;setChartEmpty(true,state.key?'Memuat candle historis Twelve Data…':'Hubungkan Twelve Data untuk memuat candle historis dan harga live.');
+    if(!state.chart)return;
+    [state.candles,state.closeLine,state.rangeHigh,state.rangeLow,state.stopLine,state.targetLine].forEach(s=>s.setData([]));state.candles.setMarkers([]);
+    if(!state.key)return;
+    try{
+      const mainPromise=fetchBars(sym,state.interval,300);const parentPromise=state.interval==='1h'?mainPromise:fetchBars(sym,'1h',300);const [bars,parent]=await Promise.all([mainPromise,parentPromise]);if(id!==state.loadId)return;
+      state.bars=bars;state.htf=parent;const sec=TF_SECONDS[state.interval]||300;const now=Math.floor(Date.now()/1000);const last=state.bars.at(-1);if(last&&last.time+sec>now)state.bars.pop();
+      if(!state.bars.length)throw new Error('Belum ada candle untuk instrumen dan timeframe ini.');
+      state.candles.setData(state.bars);state.closeLine.setData(state.bars.map(b=>({time:b.time,value:b.close})));setChartEmpty(false);state.chart.timeScale().fitContent();renderIndicator();updateHeader();$('candleTime').textContent=`${state.bars.length} candle · ${intervalLabel()} · WITA`;
+    }catch(error){if(id!==state.loadId)return;setChartEmpty(true,error.message+' Periksa API key atau kuota Twelve Data.');$('candleTime').textContent='Data candle tidak tersedia';}
+  }
+
+  function atrValues(bars,length=14){const tr=bars.map((b,i)=>i?Math.max(b.high-b.low,Math.abs(b.high-bars[i-1].close),Math.abs(b.low-bars[i-1].close)):b.high-b.low);const out=Array(bars.length).fill(null);if(bars.length<length)return out;let seed=tr.slice(0,length).reduce((a,b)=>a+b,0)/length;out[length-1]=seed;for(let i=length;i<tr.length;i++){seed=(seed*(length-1)+tr[i])/length;out[i]=seed}return out}
+  function rangeFor(time){let i=-1;for(let n=0;n<state.htf.length;n++){if(state.htf[n].time<=time)i=n;else break}return i>0?{high:state.htf[i-1].high,low:state.htf[i-1].low}:null}
+  function renderIndicator(){
+    const bars=state.bars;if(!bars.length)return;const atr=atrValues(bars);const highs=[],lows=[],stops=[],targets=[],markers=[];let pendingBull=null,pendingBear=null,lastTrade=null;const liveIndex=state.liveBarTime===null?-1:bars.findIndex(b=>b.time===state.liveBarTime);const confirmedCount=liveIndex<0?bars.length:liveIndex;
+    for(let i=0;i<bars.length;i++){
+      const b=bars[i],range=rangeFor(b.time);if(range){highs.push({time:b.time,value:range.high});lows.push({time:b.time,value:range.low})}
+      if(i>=confirmedCount){if(lastTrade&&i-lastTrade.index<=20){stops.push({time:b.time,value:lastTrade.stop});targets.push({time:b.time,value:lastTrade.target})}else{stops.push({time:b.time});targets.push({time:b.time})}continue}
+      const start=Math.max(0,i-5);const priorHigh=i>=5?Math.max(...bars.slice(start,i).map(x=>x.high)):NaN;const priorLow=i>=5?Math.min(...bars.slice(start,i).map(x=>x.low)):NaN;
+      const bullSweep=range&&b.low<range.low&&b.close>range.low;const bearSweep=range&&b.high>range.high&&b.close<range.high;
+      if(bullSweep){pendingBull={low:b.low,target:range.high,atr:atr[i],mss:priorHigh,index:i};pendingBear=null}
+      if(bearSweep){pendingBear={high:b.high,target:range.low,atr:atr[i],mss:priorLow,index:i};pendingBull=null}
+      if(pendingBull&&i-pendingBull.index>12)pendingBull=null;if(pendingBear&&i-pendingBear.index>12)pendingBear=null;
+      const buy=!!pendingBull&&Number.isFinite(pendingBull.mss)&&b.close>pendingBull.mss;const sell=!!pendingBear&&Number.isFinite(pendingBear.mss)&&b.close<pendingBear.mss;
+      if(buy&&!sell){lastTrade={index:i,stop:pendingBull.low-(pendingBull.atr||0)*.1,target:pendingBull.target,side:'buy'};markers.push({time:b.time,position:'belowBar',color:'#62d6a2',shape:'arrowUp',text:`BUY ${price(state.active,b.close)}`});pendingBull=null}
+      if(sell&&!buy){lastTrade={index:i,stop:pendingBear.high+(pendingBear.atr||0)*.1,target:pendingBear.target,side:'sell'};markers.push({time:b.time,position:'aboveBar',color:'#fa7883',shape:'arrowDown',text:`SELL ${price(state.active,b.close)}`});pendingBear=null}
+      if(lastTrade&&i-lastTrade.index<=20){stops.push({time:b.time,value:lastTrade.stop});targets.push({time:b.time,value:lastTrade.target})}else{stops.push({time:b.time});targets.push({time:b.time})}
+    }
+    state.rangeHigh.setData(highs);state.rangeLow.setData(lows);state.stopLine.setData(stops);state.targetLine.setData(targets);state.candles.setMarkers(markers);
+  }
+  function updateHeader(){const q=state.quotes.get(state.active);const bar=state.bars.at(-1);const value=q?.price??bar?.close;if(Number.isFinite(value))$('chartPrice').textContent=price(state.active,value);if(q){const move=delta(q.price,q.reference);$('chartChange').textContent=move===null?'LIVE':`${move>=0?'+':''}${move.toFixed(2)}% · LIVE`;$('chartChange').className='delayed-note '+changeClass(move)}else if(bar){$('chartChange').textContent=`${intervalLabel()} · ${new Date(bar.time*1000).toLocaleTimeString('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit'})} WITA`;$('chartChange').className='delayed-note'}}
+  function onLivePrice(symbol,quote){if(symbol!==state.active||!state.chart||!state.key)return;const sec=TF_SECONDS[state.interval]||300;const time=Math.floor(quote.time/sec)*sec;let last=state.bars.at(-1);if(!last||time<last.time)return;if(time>last.time){last={time,open:quote.price,high:quote.price,low:quote.price,close:quote.price};state.bars.push(last);state.liveBarTime=time}else{last.high=Math.max(last.high,quote.price);last.low=Math.min(last.low,quote.price);last.close=quote.price;state.liveBarTime=time}if(state.bars.length>400){state.bars.shift();if(state.liveBarTime===state.bars[0]?.time)state.liveBarTime=null}state.candles.update(last);state.closeLine.update({time:last.time,value:last.close});updateHeader();if(time!==state._lastIndicatorBucket){state._lastIndicatorBucket=time;renderIndicator()}}
+  function selectInstrument(symbol){const instrument=itemFor(symbol);if(!instrument)return;state.active=symbol;$('chartTitle').textContent=instrument.name;$('chartSymbol').textContent=symbol;renderWatchlist();updateHeader();loadChart()}
+  function selectInterval(interval){if(!TF_SECONDS[interval])return;state.interval=interval;document.querySelectorAll('#timeframes .tf').forEach(b=>b.classList.toggle('active',b.dataset.interval===interval));loadChart()}
+  function toggleWatchlist(){const open=$('marketLayout').classList.toggle('show-watchlist');$('toggleWatchlist').setAttribute('aria-expanded',String(open));$('toggleWatchlist').textContent=open?'× Tutup watchlist':'☷ Watchlist';$('focusWatchlist').setAttribute('aria-expanded',String(open));if(open)$('watchlistPanel').scrollIntoView({behavior:'smooth',block:'nearest'})}
+
+  function renderWatchlist(){
+    $('watchlistRows').innerHTML=WATCH.map(instrument=>{const quote=state.quotes.get(instrument.symbol),move=quote?delta(quote.price,quote.reference):null;return `<div class="watch-row ${instrument.symbol===state.active?'selected':''}" data-symbol="${instrument.symbol}"><div class="watch-symbol"><span class="flag ${instrument.cls||''}">${instrument.icon}</span><span class="symbol-lines"><b>${instrument.symbol.replace('/',' / ')}</b><small>${instrument.name}</small></span></div><span class="watch-price">${quote?price(instrument.symbol,quote.price):'—'}</span><span class="watch-change ${move===null?'neutral':changeClass(move)}">${move===null?'—':`${move>0?'+':''}${move.toFixed(2)}%`}</span></div>`}).join('');
+    $('watchlistRows').querySelectorAll('.watch-row').forEach(row=>row.addEventListener('click',()=>selectInstrument(row.dataset.symbol)));
+  }
+  function renderMovers(){const moves=[...state.quotes.entries()].map(([symbol,q])=>({symbol,move:delta(q.price,q.reference)})).filter(x=>x.move!==null);if(!moves.length)return;moves.sort((a,b)=>Math.abs(b.move)-Math.abs(a.move));const top=moves[0],stable=moves.slice().sort((a,b)=>Math.abs(a.move)-Math.abs(b.move))[0];$('topMover').textContent=top.symbol;$('topMoverMeta').innerHTML=`<span class="${changeClass(top.move)}">${top.move>0?'+':''}${top.move.toFixed(2)}%</span> · sejak live`;$('stablePair').textContent=stable.symbol;$('stableMeta').textContent=`${stable.move>0?'+':''}${stable.move.toFixed(2)}% sejak live`}
+  function renderQuote(symbol,quote){const move=delta(quote.price,quote.reference);const cardPrice=$(`price-${symbol}`),cardChange=$(`change-${symbol}`);if(cardPrice)cardPrice.textContent=price(symbol,quote.price);if(cardChange)renderChange(cardChange,move);if(symbol==='XAU/USD'){$('goldPrice').textContent=price(symbol,quote.price);renderChange($('goldChange'),move)}renderWatchlist();renderMovers();$('liveCount').textContent=`${state.quotes.size} LIVE`;if(state.quotes.size)$('watchlistStatus').textContent='Quote watchlist: Twelve Data live';onLivePrice(symbol,quote)}
+  function connect(){
+    if(!state.key){showModal();return}clearTimeout(state.retry);if(state.socket){try{state.socket.close()}catch{}}
+    setConnection('connecting','MENGHUBUNGKAN');$('watchlistStatus').textContent='Menghubungkan quote watchlist…';let ws;
+    try{ws=new WebSocket(WS_BASE+encodeURIComponent(state.key));state.socket=ws}catch{setConnection('','GAGAL MENYAMBUNG');toast('Koneksi quote Twelve Data gagal.');return}
+    ws.addEventListener('open',()=>{state.reconnect=0;setConnection('connected','MENUNGGU QUOTE');ws.send(JSON.stringify({action:'subscribe',params:{symbols:WATCH.map(x=>x.symbol).join(',')}}));clearInterval(state.heartbeat);state.heartbeat=setInterval(()=>{if(ws.readyState===WebSocket.OPEN)ws.send(JSON.stringify({action:'heartbeat'}))},10000)});
+    ws.addEventListener('message',event=>{let data;try{data=JSON.parse(event.data)}catch{return}if(data.event==='price'&&data.symbol&&Number.isFinite(Number(data.price))){const prior=state.quotes.get(data.symbol),value=Number(data.price),seed=Number(data.day_open??data.open??data.previous_close??value);const q={price:value,reference:prior?.reference??seed,time:Number(data.timestamp)||Date.now()/1000};state.quotes.set(data.symbol,q);setConnection('connected','LIVE');renderQuote(data.symbol,q)}else if(data.event==='subscribe-status'&&data.fails?.length){$('watchlistStatus').textContent=`Simbol terbatas oleh paket: ${data.fails.map(x=>x.symbol).join(', ')}`}});
+    ws.addEventListener('error',()=>{setConnection('','KESALAHAN KONEKSI');$('watchlistStatus').textContent='Periksa API key atau kuota quote Twelve Data'});
+    ws.addEventListener('close',()=>{clearInterval(state.heartbeat);if(state.socket!==ws)return;setConnection('','TERPUTUS');$('watchlistStatus').textContent='Quote watchlist terputus. Mencoba kembali…';if(state.key){const delay=Math.min(30000,1500*Math.pow(2,state.reconnect++));state.retry=setTimeout(connect,delay)}});
+  }
+
+  $('connectButton').addEventListener('click',()=>{const key=$('apiKey').value.trim();if(!key){modalError('Masukkan API key Twelve Data terlebih dahulu.');return}state.key=key;localStorage.setItem('atlasfx.twelvedata.key',key);modalError('');closeModal();connect();loadChart();toast('API key tersimpan di browser ini.')});
+  $('clearKey').addEventListener('click',()=>{localStorage.removeItem('atlasfx.twelvedata.key');state.key='';state.quotes.clear();if(state.socket)state.socket.close();setConnection('','QUOTE TIDAK AKTIF');$('watchlistStatus').textContent='Hubungkan feed untuk quote dan candle live';$('goldPrice').textContent='—';renderWatchlist();loadChart();toast('API key lokal dihapus.')});
+  ['settingsOpen','settingsOpenTop','chartConnect'].forEach(id=>$(id).addEventListener('click',showModal));$('settingsClose').addEventListener('click',closeModal);$('settingsModal').addEventListener('click',event=>{if(event.target===$('settingsModal'))closeModal()});$('toggleKey').addEventListener('click',()=>{$('apiKey').type=$('apiKey').type==='password'?'text':'password'});
+  document.querySelectorAll('#timeframes .tf').forEach(button=>button.addEventListener('click',()=>selectInterval(button.dataset.interval)));
+  document.querySelectorAll('[data-chart-type]').forEach(button=>button.addEventListener('click',()=>{state.chartType=button.dataset.chartType;document.querySelectorAll('[data-chart-type]').forEach(x=>x.classList.toggle('active',x===button));if(state.chart){state.candles.applyOptions({visible:state.chartType==='candles'});state.closeLine.applyOptions({visible:state.chartType==='line'})}}));
+  $('fitChart').addEventListener('click',()=>state.chart?.timeScale().fitContent());$('toggleFullscreen').addEventListener('click',()=>$('chartPanel').classList.toggle('fullscreen-chart'));$('toggleWatchlist').addEventListener('click',toggleWatchlist);$('focusWatchlist').addEventListener('click',toggleWatchlist);$('focusChart').addEventListener('click',()=>$('chartPanel').scrollIntoView({behavior:'smooth'}));window.addEventListener('keydown',event=>{if(event.key==='Escape'){closeModal();$('chartPanel').classList.remove('fullscreen-chart')}});
+  function tick(){const now=new Date();$('clockText').textContent=new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Makassar',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(now)+' WITA';$('dateText').textContent=new Intl.DateTimeFormat('id-ID',{timeZone:'Asia/Makassar',weekday:'long',day:'2-digit',month:'long',year:'numeric'}).format(now).toUpperCase()}
+  initChart();$('chartTitle').textContent=itemFor(state.active).name;loadChart();renderWatchlist();tick();setInterval(tick,1000);if(state.key){connect()}else{setConnection('','QUOTE TIDAK AKTIF');$('watchlistStatus').textContent='Hubungkan feed Twelve Data untuk quote dan candle live'}
+})();
