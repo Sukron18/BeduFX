@@ -23,6 +23,7 @@ Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy deng
 ## Chart dan indikator
 
 - Candlestick, line chart, crosshair, pan/zoom, skala harga, timeframe, dan tombol Fit ditangani oleh Lightweight Charts.
+- Timeframe kustom tersedia untuk 2–59 menit, 1–23 jam, dan 1–30 hari. Candle disusun dari interval dasar Twelve Data yang didukung.
 - CRT memakai high/low candle 1 jam sebelumnya yang telah selesai.
 - Sweep bullish: wick menembus low CRT lalu candle ditutup kembali di atas low. Sweep bearish menerapkan aturan sebaliknya di high CRT.
 - MSS menggunakan close yang melewati high/low lima candle sebelumnya. Setup berakhir setelah 12 candle.
