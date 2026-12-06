@@ -1,0 +1,48 @@
+# BeduFX — dashboard forex web
+
+Dashboard browser untuk memantau XAU/USD, BTC/USD, dan pasangan forex utama. Chart candlestick digambar di BeduFX menggunakan Lightweight Charts. Logika indikator CRT Sweep + SMC Confirmation dari `CRT_SMC_XAUUSD.pine` telah dipindahkan ke JavaScript agar dapat ditampilkan pada chart ini tanpa login TradingView.
+
+## Menjalankan
+
+1. Jalankan server dari folder ini:
+
+   ```powershell
+   node server.js
+   ```
+
+2. Buka `http://localhost:8000`.
+3. Sambungkan API key Twelve Data melalui tombol pengaturan. Key disimpan di `localStorage` browser ini.
+4. Pilih pasangan dan timeframe. Chart meminta candle historis untuk simbol/timeframe aktif; WebSocket memperbarui candle berjalan dan quote watchlist.
+
+## Deploy online
+
+Proyek ini berupa frontend statis. Jalankan `npm run build`; folder `dist/` berisi hanya file website (`index.html`, `style.css`, dan `app.js`) untuk dipublikasikan. `vercel.json` sudah memilih perintah build dan folder output tersebut. File Pine, README, dan server lokal tidak masuk ke paket website.
+
+Untuk membuat URL publik, hubungkan repository proyek ke Vercel lalu deploy dengan konfigurasi bawaan ini. Setiap orang yang membuka domain baru perlu memasukkan API key Twelve Data sendiri; key yang tersimpan di `localhost` tidak ikut berpindah ke domain online.
+
+## Chart dan indikator
+
+- Candlestick, line chart, crosshair, pan/zoom, skala harga, timeframe, dan tombol Fit ditangani oleh Lightweight Charts.
+- CRT memakai high/low candle 1 jam sebelumnya yang telah selesai.
+- Sweep bullish: wick menembus low CRT lalu candle ditutup kembali di atas low. Sweep bearish menerapkan aturan sebaliknya di high CRT.
+- MSS menggunakan close yang melewati high/low lima candle sebelumnya. Setup berakhir setelah 12 candle.
+- Stop memakai low/high sweep dengan buffer 0,10 ATR(14). Target memakai sisi CRT seberang. Garis SL/TP ditampilkan selama 20 candle.
+- Marker sinyal hanya dihitung pada candle selesai. Chart menghilangkan candle terakhir yang masih terbentuk dari kalkulasi sinyal.
+
+## Sumber dan batasan data
+
+- Riwayat OHLC: [Twelve Data time series API](https://twelvedata.com/docs#time-series).
+- Quote live: [Twelve Data WebSocket](https://twelvedata.com/docs/websocket/websocket-getting-started) (`/v1/quotes/price`).
+- Aplikasi berlangganan tujuh simbol: XAU/USD, EUR/USD, GBP/USD, USD/JPY, USD/CHF, AUD/USD, dan BTC/USD. BTC/USD diperdagangkan 24/7. Akses simbol dan kuota ditentukan paket provider; pemilihan timeframe/simbol meminta riwayat tambahan.
+- Perubahan persentase watchlist diukur sejak tick pertama diterima pada sesi browser, bukan persentase perubahan harian.
+- Data vendor dapat berbeda dari broker, spread, dan harga eksekusi. Pasar forex tutup akhir pekan.
+- Indikator ini port JavaScript dari aturan Pine yang tersedia. Chart tidak menjalankan Pine Script atau memakai login TradingView.
+- API key disimpan di browser dan dikirim langsung ke Twelve Data. Ini sesuai untuk penggunaan pribadi/lokal. Untuk publikasi, pindahkan permintaan provider ke backend agar key tidak terekspos.
+
+## Berkas
+
+- `index.html` — struktur dashboard dan pengaturan koneksi
+- `style.css` — tampilan responsif
+- `app.js` — koneksi provider, chart, indikator CRT/SMC, dan antarmuka
+- `CRT_SMC_XAUUSD.pine` — sumber logika indikator asli
+- `server.js` — server lokal sederhana

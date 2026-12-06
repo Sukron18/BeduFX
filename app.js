@@ -9,6 +9,7 @@
     {symbol:'USD/JPY', name:'U.S. Dollar / Japanese Yen', icon:'¥', precision:3},
     {symbol:'USD/CHF', name:'U.S. Dollar / Swiss Franc', icon:'₣', precision:5},
     {symbol:'AUD/USD', name:'Australian Dollar / U.S. Dollar', icon:'A', precision:5},
+    {symbol:'BTC/USD', name:'Bitcoin / U.S. Dollar', icon:'₿', cls:'btcflag', precision:2},
   ];
   const TF_SECONDS = {'1min':60,'5min':300,'15min':900,'1h':3600,'4h':14400,'1day':86400};
   const state = {key:localStorage.getItem('atlasfx.twelvedata.key')||'', socket:null, reconnect:0, retry:null, heartbeat:null, active:'XAU/USD', interval:'15min', chartType:'candles', quotes:new Map(), chart:null, candles:null, closeLine:null, rangeHigh:null, rangeLow:null, stopLine:null, targetLine:null, bars:[], htf:[], liveBarTime:null, latestSignalIndex:-1, loadId:0, toastTimer:null};

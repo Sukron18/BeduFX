@@ -34,6 +34,7 @@
           <article class="stat-card"><div class="stat-top"><span>EUR / USD</span><span class="pair-icon">€</span></div><div class="stat-value" id="price-EUR/USD">—</div><div class="stat-bottom"><span id="change-EUR/USD" class="change neutral">Menunggu data feed</span><span class="stat-note">Majors</span></div><div class="sparkline blue-spark"></div></article>
           <article class="stat-card"><div class="stat-top"><span>GBP / USD</span><span class="pair-icon">£</span></div><div class="stat-value" id="price-GBP/USD">—</div><div class="stat-bottom"><span id="change-GBP/USD" class="change neutral">Menunggu data feed</span><span class="stat-note">Majors</span></div><div class="sparkline purple-spark"></div></article>
           <article class="stat-card"><div class="stat-top"><span>USD / JPY</span><span class="pair-icon">¥</span></div><div class="stat-value" id="price-USD/JPY">—</div><div class="stat-bottom"><span id="change-USD/JPY" class="change neutral">Menunggu data feed</span><span class="stat-note">Majors</span></div><div class="sparkline green-spark"></div></article>
+          <article class="stat-card"><div class="stat-top"><span>BITCOIN <span class="tiny-tag">BTC/USD</span></span><span class="pair-icon btc-icon">₿</span></div><div class="stat-value" id="price-BTC/USD">—</div><div class="stat-bottom"><span id="change-BTC/USD" class="change neutral">Menunggu data feed</span><span class="stat-note">Crypto · 24/7</span></div><div class="sparkline orange-spark"></div></article>
         </section>
 
         <section class="market-layout" id="marketLayout">
@@ -55,6 +56,6 @@
 
   <div class="modal-backdrop" id="settingsModal" hidden><section class="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settingsTitle"><button class="modal-close" id="settingsClose" aria-label="Tutup">×</button><div class="modal-icon">⌁</div><p class="eyebrow">PENGATURAN DATA</p><h2 id="settingsTitle">Sambungkan feed harga</h2><p class="modal-copy">API key Twelve Data digunakan untuk candle historis, indikator CRT SMC, dan quote live pada chart serta watchlist. Key disimpan hanya di browser ini.</p><label for="apiKey">API KEY TWELVE DATA</label><div class="key-input"><input id="apiKey" type="password" placeholder="Masukkan API key Anda" autocomplete="off"><button id="toggleKey" aria-label="Tampilkan key">◉</button></div><div class="key-help">Belum punya key? <a href="https://twelvedata.com/account/api-keys" target="_blank" rel="noreferrer">Buka Twelve Data ↗</a></div><div class="provider-note"><span>i</span><span>Paket penyedia menentukan simbol yang bisa diakses dan kuota streaming. Chart memuat histori saat simbol atau timeframe diganti.</span></div><div class="modal-actions"><button class="secondary-button" id="clearKey">Hapus key tersimpan</button><button class="primary-button" id="connectButton">Simpan &amp; sambungkan <span>→</span></button></div><div id="settingsError" class="settings-error" role="status"></div></section></div>
   <div class="toast" id="toast"></div>
-  <script src="app.js?v=bedufx"></script>
+  <script src="app.js?v=bedufx-btc"></script>
 </body>
 </html>
