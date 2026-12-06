@@ -38,3 +38,4 @@
 @media(max-width:1120px){.market-layout.show-watchlist{grid-template-columns:minmax(0,1.5fr) minmax(275px,1fr)}}
 @media(max-width:820px){.market-layout.show-watchlist{grid-template-columns:1fr}.market-layout.show-watchlist>.watchlist-panel{order:2}}
 @media(max-width:520px){.watchlist-toggle{font-size:0;padding:8px 10px}.watchlist-toggle::first-letter{font-size:12px}.top-actions{gap:6px}}
+.alert-toggle{border:1px solid #353a46;border-radius:4px;background:#171b23;color:#c0c6d1;font:9px var(--mono);padding:5px 8px;white-space:nowrap}.alert-toggle:hover{border-color:#766342;color:#edc477}.alert-toggle:disabled{opacity:.55;cursor:default}
