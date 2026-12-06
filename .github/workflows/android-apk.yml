@@ -1,0 +1,52 @@
+name: Build BeduFX Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Extract Android source bundle
+        run: unzip -o bedufx-android-source.zip -d .
+      - name: Validate required secrets
+        env:
+          FIREBASE_CONFIG_JSON: ${{ secrets.FIREBASE_CONFIG_JSON }}
+          SIGNAL_WORKER_URL: ${{ secrets.SIGNAL_WORKER_URL }}
+          SIGNAL_REGISTER_TOKEN: ${{ secrets.SIGNAL_REGISTER_TOKEN }}
+        run: |
+          test -n "$FIREBASE_CONFIG_JSON" || (echo Missing_FIREBASE_CONFIG_JSON_secret && exit 1)
+          test -n "$SIGNAL_WORKER_URL" || (echo Missing_SIGNAL_WORKER_URL_secret && exit 1)
+          test -n "$SIGNAL_REGISTER_TOKEN" || (echo Missing_SIGNAL_REGISTER_TOKEN_secret && exit 1)
+          mkdir -p android/app
+          printf "%s" "$FIREBASE_CONFIG_JSON" > android/app/google-services.json
+          {
+            printf "SIGNAL_WORKER_URL=%s\n" "$SIGNAL_WORKER_URL"
+            printf "SIGNAL_REGISTER_TOKEN=%s\n" "$SIGNAL_REGISTER_TOKEN"
+          } > android/local.properties
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+      - name: Build debug APK
+        run: gradle --no-daemon -p android assembleDebug
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bedufx-android-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
