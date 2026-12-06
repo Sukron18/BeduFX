@@ -26,8 +26,8 @@ jobs:
           mkdir -p android/app
           printf "%s" "$FIREBASE_CONFIG_JSON" > android/app/google-services.json
           {
-            printf "SIGNAL_WORKER_URL=%s\n" "$SIGNAL_WORKER_URL"
-            printf "SIGNAL_REGISTER_TOKEN=%s\n" "$SIGNAL_REGISTER_TOKEN"
+            printf "signalWorkerUrl=%s\n" "$SIGNAL_WORKER_URL"
+            printf "registerToken=%s\n" "$SIGNAL_REGISTER_TOKEN"
           } > android/local.properties
       - name: Set up Java 17
         uses: actions/setup-java@v4
